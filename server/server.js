@@ -99,41 +99,42 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+
 // --------------------------------------------------
 // GEMINI AI PORTFOLIO CHAT
 // --------------------------------------------------
 
+const FALLBACK_MODEL =
+  process.env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash-lite";
+
 app.post("/api/portfolio/chat", async (req, res) => {
-  try {
-    const message =
-      typeof req.body?.message === "string"
-        ? req.body.message.trim()
-        : "";
+  const message =
+    typeof req.body?.message === "string"
+      ? req.body.message.trim()
+      : "";
 
-    if (!message) {
-      return res.status(400).json({
-        success: false,
-        error: "Please enter a question.",
-      });
-    }
+  if (!message) {
+    return res.status(400).json({
+      success: false,
+      error: "Please enter a question.",
+    });
+  }
 
-    if (message.length > 1000) {
-      return res.status(400).json({
-        success: false,
-        error: "Your question must be under 1000 characters.",
-      });
-    }
+  if (message.length > 1000) {
+    return res.status(400).json({
+      success: false,
+      error: "Your question must be under 1000 characters.",
+    });
+  }
 
-    if (!ai) {
-      console.error("GEMINI_API_KEY is not configured.");
+  if (!ai) {
+    return res.status(500).json({
+      success: false,
+      error: "The AI service is not configured. Please try again later.",
+    });
+  }
 
-      return res.status(500).json({
-        success: false,
-        error: "The AI service is not configured. Please try again later.",
-      });
-    }
-
-    const systemInstruction = `
+  const systemInstruction = `
 You are the AI Portfolio Assistant for Nihala,
 an MCA graduate and entry-level web developer.
 
@@ -166,41 +167,74 @@ INSTRUCTIONS:
 - Do not claim to be Nihala herself.
 `;
 
-    const interaction = await ai.interactions.create({
-      model: GEMINI_MODEL,
-      system_instruction: systemInstruction,
-      input: message,
-    });
+  const modelsToTry = [
+    ...new Set([GEMINI_MODEL, FALLBACK_MODEL]),
+  ];
 
-    const reply = interaction.output_text?.trim();
+  let lastError = null;
 
-    if (!reply) {
-      console.error("Gemini returned an empty response:", interaction);
+  for (const model of modelsToTry) {
+    try {
+      console.log(`Trying Gemini model: ${model}`);
 
-      return res.status(502).json({
-        success: false,
-        error: "The AI returned an empty response. Please try again.",
+      const interaction = await ai.interactions.create({
+        model,
+        system_instruction: systemInstruction,
+        input: message,
       });
+
+      const reply = interaction.output_text?.trim();
+
+      if (!reply) {
+        throw new Error("Gemini returned an empty response.");
+      }
+
+      console.log(`Gemini response successful using: ${model}`);
+
+      return res.status(200).json({
+        success: true,
+        reply,
+        model,
+      });
+    } catch (error) {
+      lastError = error;
+
+      const status = Number(error?.status || error?.code);
+
+      console.error("Gemini model failed:", {
+        model,
+        message: error?.message,
+        status,
+        code: error?.code,
+      });
+
+      // Try fallback only for temporary service/rate-limit errors.
+      if (status !== 503 && status !== 429) {
+        break;
+      }
+
+      console.warn(
+        `Switching to fallback model after ${status}: ${model}`
+      );
     }
+  }
 
-    return res.status(200).json({
-      success: true,
-      reply,
-    });
-  } catch (error) {
-    // Keep detailed errors in server logs, not public responses.
-    console.error("Gemini API error:", {
-      message: error?.message,
-      status: error?.status,
-      code: error?.code,
-      name: error?.name,
-    });
+  const finalStatus = Number(
+    lastError?.status || lastError?.code
+  );
 
-    return res.status(500).json({
+  if (finalStatus === 503 || finalStatus === 429) {
+    return res.status(503).json({
       success: false,
-      error: "The AI assistant could not respond. Please try again.",
+      error:
+        "The AI service is temporarily busy. Please try again shortly.",
     });
   }
+
+  return res.status(502).json({
+    success: false,
+    error: "The AI assistant could not respond. Please try again.",
+  });
 });
 
 // --------------------------------------------------
