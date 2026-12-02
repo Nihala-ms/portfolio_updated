@@ -40,7 +40,6 @@ app.use(
   })
 );
 
-// Parse JSON request bodies
 app.use(express.json({ limit: "10kb" }));
 
 // --------------------------------------------------
@@ -48,7 +47,7 @@ app.use(express.json({ limit: "10kb" }));
 // --------------------------------------------------
 
 const GEMINI_MODEL =
-  process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
 const ai = process.env.GEMINI_API_KEY
   ? new GoogleGenAI({
@@ -93,6 +92,7 @@ app.get("/api/health", (_req, res) => {
     success: true,
     status: "ok",
     aiConfigured: Boolean(ai),
+    geminiModel: GEMINI_MODEL,
     emailConfigured: Boolean(
       emailTransporter && CONTACT_TO_EMAIL
     ),
@@ -139,8 +139,8 @@ an MCA graduate and entry-level web developer.
 
 PORTFOLIO INFORMATION:
 - MCA graduate from Vidya Academy of Science and Technology, 2025.
-- MERN Stack training at Luminar in 2026.
-- Six months of MERN Stack internship experience.
+- MERN Stack training at Luminar Technolab.
+- MERN Stack internship experience.
 - Available to join immediately.
 
 TECHNICAL SKILLS:
@@ -175,7 +175,7 @@ INSTRUCTIONS:
     const reply = interaction.output_text?.trim();
 
     if (!reply) {
-      console.error("Gemini returned an empty response.");
+      console.error("Gemini returned an empty response:", interaction);
 
       return res.status(502).json({
         success: false,
@@ -188,18 +188,17 @@ INSTRUCTIONS:
       reply,
     });
   } catch (error) {
+    // Keep detailed errors in server logs, not public responses.
     console.error("Gemini API error:", {
       message: error?.message,
       status: error?.status,
       code: error?.code,
+      name: error?.name,
     });
 
     return res.status(500).json({
       success: false,
       error: "The AI assistant could not respond. Please try again.",
-      ...(process.env.NODE_ENV !== "production" && {
-        details: error?.message || "Unknown Gemini API error",
-      }),
     });
   }
 });
@@ -212,7 +211,6 @@ app.post("/api/portfolio/contact", async (req, res) => {
   try {
     const { name, email, subject, message } = req.body || {};
 
-    // Validate required fields
     if (
       typeof name !== "string" ||
       typeof email !== "string" ||
@@ -231,7 +229,6 @@ app.post("/api/portfolio/contact", async (req, res) => {
     const cleanSubject =
       typeof subject === "string" ? subject.trim() : "";
 
-    // Validate email format
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (
@@ -250,7 +247,6 @@ app.post("/api/portfolio/contact", async (req, res) => {
       });
     }
 
-    // Check email configuration
     if (!emailTransporter || !CONTACT_TO_EMAIL) {
       console.error(
         "Email configuration is incomplete. Check SMTP_USER, SMTP_PASS, and CONTACT_TO_EMAIL."
@@ -262,7 +258,6 @@ app.post("/api/portfolio/contact", async (req, res) => {
       });
     }
 
-    // Send the contact form email
     const mailResult = await emailTransporter.sendMail({
       from: `"Nihala Portfolio" <${SMTP_USER}>`,
       to: CONTACT_TO_EMAIL,
@@ -301,9 +296,6 @@ app.post("/api/portfolio/contact", async (req, res) => {
     return res.status(500).json({
       success: false,
       error: "Unable to send your message. Please try again.",
-      ...(process.env.NODE_ENV !== "production" && {
-        details: error?.message || "Unknown email error",
-      }),
     });
   }
 });
@@ -324,7 +316,7 @@ app.use((req, res) => {
 // --------------------------------------------------
 
 app.use((error, _req, res, _next) => {
-  console.error("Server error:", error.message);
+  console.error("Server error:", error?.message);
 
   if (res.headersSent) {
     return;
@@ -340,9 +332,6 @@ app.use((error, _req, res, _next) => {
 // LOCAL DEVELOPMENT / VERCEL EXPORT
 // --------------------------------------------------
 
-// Run a local server during development.
-// In production, export the Express app for the
-// Vercel function handler to serve.
 if (process.env.NODE_ENV !== "production") {
   app.listen(PORT, () => {
     console.log(`Portfolio API running on port ${PORT}`);
